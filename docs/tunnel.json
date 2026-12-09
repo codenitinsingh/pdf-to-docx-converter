@@ -1,0 +1,7 @@
+﻿{
+    "updatedAt":  "",
+    "url":  "",
+    "project":  "PDF-to-DOCX-Converter",
+    "description":  "Lightweight 100% offline PDF to DOCX converter web app built with FastAPI, PyMuPDF, and pdf2docx.",
+    "autoRedirect":  true
+}
