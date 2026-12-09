@@ -1,21 +1,41 @@
-﻿# PDF-to-DOCX-Converter
+﻿# Offline PDF to DOCX Converter
 
-Lightweight 100% offline PDF to DOCX converter web app built with FastAPI, PyMuPDF, and pdf2docx.
+A lightweight, 100% offline web application that converts PDF files into editable Microsoft Word (`.docx`) documents locally on Windows—no external cloud APIs, no Node.js build step, and automatic cleanup of temporary files.
 
-- **Workspace Folder:** `C:\Antigravity_Projects\01_2026-12-09_PDF-to-DOCX-Converter`
-- **Created:** 2026-12-09 (Project #01)
+## Features
+- **100% Offline Conversion:** Uses `PyMuPDF` (`fitz`) and `pdf2docx` locally on your CPU for layout, paragraph, and table preservation.
+- **Minimalist Web UI:** Drag-and-drop PDF upload, live upload/conversion progress indicator, optional password prompt for protected PDFs, and automatic `.docx` download.
+- **Automatic Cleanup:** Per-request temporary folders are deleted immediately after download streaming completes, plus stale-job TTL sweeping on startup and requests.
+- **Resilient Error Handling:** Clear HTTP error responses for corrupted files, non-PDF uploads, oversized payloads, and password-protected PDFs.
 
-## Structure
-- `src/` — Application source code (`src/server.py`, `src/public/`)
-- `config/` — Lightweight settings & `.env.example`
-- `docs/` — Lightweight GitHub Pages Cloudflare Tunnel bridge
+## Tech Stack
+- **Backend:** Python 3.9+, FastAPI, Uvicorn, PyMuPDF (`fitz`), `pdf2docx`, `python-docx`
+- **Frontend:** Vanilla HTML5, CSS3, and JavaScript (zero external CDN or Node.js overhead)
+- **CI/CD & Quality:** GitHub Actions, `ruff`, `pytest`
 
-## Run Locally & Publish Live Tunnel
-```powershell
-powershell -ExecutionPolicy Bypass -File "C:\Users\nick\.gemini\antigravity\scratch\devops-kit\scripts\start-tunnel.ps1" -ProjectPath "C:\Antigravity_Projects\01_2026-12-09_PDF-to-DOCX-Converter" -Port 8080
+## 3-Step Windows CMD Quick Start
+1. **Open CMD in the project root:**
+   ```bat
+   cd C:\Antigravity_Projects\01_2026-12-09_PDF-to-DOCX-Converter
+   ```
+2. **Create the virtual environment and install dependencies:**
+   ```bat
+   install.bat
+   ```
+3. **Launch the server and open the web UI automatically:**
+   ```bat
+   start.bat
+   ```
+   The app opens at `http://127.0.0.1:8000`.
+
+## Running Tests & Linter Locally
+```bat
+call venv\Scripts\activate.bat
+ruff check src tests
+pytest -v
 ```
 
-## Link Heavy Media (Google Drive)
-```powershell
-python "C:\Users\nick\.gemini\antigravity\scratch\devops-kit\scripts\gdrive-media.py" add "<google-drive-share-url>" --name intro-video --type video --project "C:\Antigravity_Projects\01_2026-12-09_PDF-to-DOCX-Converter"
-```
+## Documentation
+- [Architecture & Data Flow](docs/ARCHITECTURE.md)
+- [REST API Specification](docs/API_SPEC.md)
+- [Contributing Guide](docs/CONTRIBUTING.md)
