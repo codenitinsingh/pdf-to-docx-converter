@@ -1,17 +1,15 @@
-"""Offline PDF-to-DOCX conversion engine built on PyMuPDF and pdf2docx."""
+"""Offline PDF-to-DOCX conversion orchestrator with scan detection & OCR."""
 
 import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import fitz  # PyMuPDF
-from pdf2docx import Converter
 
-# pdf2docx 0.5.8 uses Rect.get_area(), which newer PyMuPDF releases deprecated/removed.
-if not hasattr(fitz.Rect, "get_area"):
-    fitz.Rect.get_area = lambda self, *_args, **_kwargs: abs(self)  # type: ignore[attr-defined]
+from src.docx_builder import PageContent, build_docx_from_pages
+from src.ocr_engine import extract_page_content, get_hardware_profile
 
 
 class ConversionError(Exception):
@@ -47,10 +45,16 @@ class ConversionResult:
     output_path: Path
     page_count: int
     output_size_bytes: int
+    ocr_pages: int
+    digital_pages: int
+    device_label: str
 
 
-def validate_pdf(pdf_path: Path, password: Optional[str] = None) -> int:
-    """Validate PDF integrity and encryption status, returning page count."""
+ProgressCallback = Callable[..., None]
+
+
+def open_and_validate_pdf(pdf_path: Path, password: Optional[str] = None) -> fitz.Document:
+    """Validate PDF integrity and encryption status, returning an open fitz.Document."""
     if not pdf_path.exists() or pdf_path.stat().st_size == 0:
         raise InvalidPDFError("Uploaded file is empty.")
 
@@ -64,48 +68,74 @@ def validate_pdf(pdf_path: Path, password: Optional[str] = None) -> int:
     except Exception as exc:
         raise InvalidPDFError(f"Could not open PDF file (it may be corrupted): {exc}") from exc
 
-    try:
-        if doc.needs_pass and (not password or not doc.authenticate(password)):
-            raise EncryptedPDFError()
-
-        page_count = doc.page_count
-        if page_count <= 0:
-            raise InvalidPDFError("The PDF contains zero pages.")
-        return page_count
-    finally:
+    if doc.needs_pass and (not password or not doc.authenticate(password)):
         doc.close()
+        raise EncryptedPDFError()
+
+    if doc.page_count <= 0:
+        doc.close()
+        raise InvalidPDFError("The PDF contains zero pages.")
+
+    return doc
 
 
 def convert_pdf_to_docx(
     pdf_path: Path,
     output_path: Path,
     password: Optional[str] = None,
+    mode: str = "auto",
+    dpi: int = 300,
+    progress_cb: Optional[ProgressCallback] = None,
 ) -> ConversionResult:
-    """Convert an offline PDF file into an editable DOCX document."""
-    page_count = validate_pdf(pdf_path, password=password)
+    """Convert a scanned or digital PDF into a 100% editable Word (.docx) document."""
+    doc = open_and_validate_pdf(pdf_path, password=password)
+    force_ocr = mode.lower() == "ocr"
+    hw = get_hardware_profile()
 
-    converter: Optional[Converter] = None
+    pages_content: list[PageContent] = []
+    ocr_pages = 0
+    digital_pages = 0
+
     try:
-        converter = Converter(str(pdf_path), password=password)
-        converter.convert(str(output_path), start=0, end=None)
-    except ConversionError:
-        raise
-    except Exception as exc:
-        msg = str(exc)
-        if "password" in msg.lower() or "encrypt" in msg.lower():
-            raise EncryptedPDFError() from exc
-        raise InvalidPDFError(f"PDF conversion failed due to malformed content: {msg}") from exc
+        total_pages = doc.page_count
+        for idx in range(total_pages):
+            page = doc[idx]
+            content, used_ocr = extract_page_content(
+                page=page,
+                page_index=idx,
+                total_pages=total_pages,
+                force_ocr=force_ocr,
+                dpi=dpi,
+                progress_cb=progress_cb,
+            )
+            pages_content.append(content)
+            if used_ocr:
+                ocr_pages += 1
+            else:
+                digital_pages += 1
     finally:
-        if converter is not None:
-            converter.close()
+        doc.close()
+
+    if progress_cb:
+        progress_cb(
+            stage="building_docx",
+            message="Building Editable DOCX (Noto Sans Devanagari + Poppins)...",
+            current_page=len(pages_content),
+            total_pages=len(pages_content),
+        )
+
+    build_docx_from_pages(pages_content, output_path)
 
     if not output_path.exists() or output_path.stat().st_size == 0:
         raise ConversionError("Conversion produced an empty DOCX file.", status_code=500)
 
     return ConversionResult(
         output_path=output_path,
-        page_count=page_count,
+        page_count=len(pages_content),
         output_size_bytes=output_path.stat().st_size,
+        ocr_pages=ocr_pages,
+        digital_pages=digital_pages,
+        device_label=hw.device_label,
     )
 
 

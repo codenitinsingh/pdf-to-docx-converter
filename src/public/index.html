@@ -3,24 +3,32 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Offline PDF to DOCX Converter</title>
+  <title>Offline Bilingual PDF to DOCX Converter</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <main class="shell">
     <section class="card" aria-labelledby="app-title">
       <header class="header">
-        <span class="pill"><span class="dot" aria-hidden="true"></span>100% Offline • Local PC Engine</span>
+        <span class="pill"><span class="dot" aria-hidden="true"></span><span id="deviceBadge">100% Offline • Local AI OCR</span></span>
         <h1 id="app-title">PDF to Word (.docx) Converter</h1>
-        <p class="subtitle">Convert PDF layouts, text, and tables into editable Word documents locally with automatic temp-file cleanup.</p>
+        <p class="subtitle">Scans Hindi (Devanagari) &amp; English PDFs at 300 DPI, reconstructs paragraphs &amp; tables, and generates a 100% editable Word file locally.</p>
       </header>
 
       <form id="convertForm" novalidate>
         <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Upload PDF file by clicking or dragging and dropping">
           <input id="fileInput" type="file" accept=".pdf,application/pdf" hidden />
-          <div class="drop-icon" aria-hidden="true">PDF → DOCX</div>
+          <div class="drop-icon" aria-hidden="true">PDF → Editable DOCX</div>
           <p class="drop-title">Drag &amp; drop a PDF here, or <span class="browse-link">browse files</span></p>
-          <p id="fileMeta" class="file-meta">Supports standard &amp; password-unlocked PDFs (up to 50 MB)</p>
+          <p id="fileMeta" class="file-meta">Supports scanned &amp; digital Hindi/English PDFs (up to 50 MB)</p>
+        </div>
+
+        <div class="mode-row">
+          <label for="ocrMode">Processing Mode</label>
+          <select id="ocrMode">
+            <option value="auto" selected>Auto (Smart Scan Detection + 300 DPI OCR)</option>
+            <option value="ocr">Force Full 300 DPI Bilingual OCR (All Pages)</option>
+          </select>
         </div>
 
         <details id="passwordSection" class="password-box">
@@ -44,13 +52,13 @@
         <div id="alertBox" class="alert" role="alert" hidden></div>
 
         <div class="actions">
-          <button id="convertBtn" class="btn primary" type="submit" disabled>Convert to DOCX</button>
+          <button id="convertBtn" class="btn primary" type="submit" disabled>Convert to Editable DOCX</button>
           <button id="resetBtn" class="btn secondary" type="button" hidden>Clear</button>
         </div>
       </form>
 
       <footer class="footer">
-        <span>Powered by FastAPI, PyMuPDF &amp; pdf2docx • Zero cloud uploads</span>
+        <span>PyMuPDF 300 DPI • OpenCV Deskew/Denoise • EasyOCR (Hindi + English) • Noto Sans Devanagari &amp; Poppins</span>
       </footer>
     </section>
   </main>

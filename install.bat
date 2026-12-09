@@ -2,7 +2,7 @@
 setlocal EnableExtensions
 
 echo ==================================================
-echo   PDF to DOCX Converter - Windows Setup
+echo   Bilingual PDF to DOCX Converter - Windows Setup
 echo ==================================================
 
 set "PYTHON_CMD="
@@ -35,9 +35,18 @@ if not exist "venv\Scripts\python.exe" (
     echo Virtual environment .\venv already exists.
 )
 
-echo Upgrading pip and installing dependencies from requirements.txt ...
 call "venv\Scripts\activate.bat"
 python -m pip install --upgrade pip
+
+where nvidia-smi >nul 2>nul
+if %ERRORLEVEL%==0 (
+    echo NVIDIA GPU detected! Installing CUDA-enabled PyTorch ^(cu124^)...
+    pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+) else (
+    echo No NVIDIA GPU detected; installing multi-threaded CPU PyTorch...
+)
+
+echo Installing application and OCR dependencies from requirements.txt ...
 pip install -r requirements.txt
 if errorlevel 1 (
     echo [ERROR] Dependency installation failed.
@@ -46,5 +55,5 @@ if errorlevel 1 (
 
 echo.
 echo [SUCCESS] Installation complete!
-echo Run start.bat to launch the Offline PDF to DOCX Converter.
+echo Run start.bat to launch the Offline Bilingual PDF to DOCX Converter.
 endlocal

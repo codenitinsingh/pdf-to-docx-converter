@@ -1,6 +1,8 @@
 const dropZone = document.getElementById('dropZone');
 const fileInput = document.getElementById('fileInput');
 const fileMeta = document.getElementById('fileMeta');
+const deviceBadge = document.getElementById('deviceBadge');
+const ocrMode = document.getElementById('ocrMode');
 const convertForm = document.getElementById('convertForm');
 const convertBtn = document.getElementById('convertBtn');
 const resetBtn = document.getElementById('resetBtn');
@@ -13,6 +15,7 @@ const progressBar = document.getElementById('progressBar');
 const alertBox = document.getElementById('alertBox');
 
 let selectedFile = null;
+let activeStream = null;
 
 function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} B`;
@@ -31,6 +34,14 @@ function hideAlert() {
   alertBox.textContent = '';
 }
 
+function setProgress(percent, label) {
+  progressWrap.hidden = false;
+  progressBar.classList.remove('indeterminate');
+  progressBar.style.width = `${percent}%`;
+  progressPct.textContent = `${percent}%`;
+  progressLabel.textContent = label;
+}
+
 function setSelectedFile(file) {
   hideAlert();
   if (!file) return;
@@ -47,10 +58,14 @@ function setSelectedFile(file) {
 }
 
 function resetUI() {
+  if (activeStream) {
+    activeStream.close();
+    activeStream = null;
+  }
   selectedFile = null;
   fileInput.value = '';
   pdfPassword.value = '';
-  fileMeta.textContent = 'Supports standard & password-unlocked PDFs (up to 50 MB)';
+  fileMeta.textContent = 'Supports scanned & digital Hindi/English PDFs (up to 50 MB)';
   convertBtn.disabled = true;
   resetBtn.hidden = true;
   progressWrap.hidden = true;
@@ -59,12 +74,111 @@ function resetUI() {
   hideAlert();
 }
 
-function extractFilename(disposition, fallbackName) {
-  if (disposition) {
-    const match = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
-    if (match && match[1]) return decodeURIComponent(match[1]);
+async function loadHardwareBadge() {
+  try {
+    const res = await fetch('/health', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.deviceLabel) {
+      deviceBadge.textContent = `100% Offline • ${data.deviceLabel}`;
+    }
+  } catch (_) {
+    // keep default label
   }
-  return fallbackName.replace(/\.pdf$/i, '') + '.docx';
+}
+
+async function downloadCompletedJob(jobId, snapshot) {
+  const res = await fetch(`/api/jobs/${jobId}/download`);
+  if (!res.ok) {
+    throw new Error(`Failed to download converted file (HTTP ${res.status}).`);
+  }
+  const blob = await res.blob();
+  const outName = snapshot.downloadName || 'converted.docx';
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = outName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+
+  setProgress(100, 'Completed');
+  const ocrNote = snapshot.ocrPages > 0
+    ? `${snapshot.ocrPages} OCR page(s) via ${snapshot.deviceLabel}`
+    : `${snapshot.pageCount} digital page(s)`;
+  showAlert(
+    'success',
+    `Downloaded ${outName} (${snapshot.pageCount} page(s), ${ocrNote}, ${formatBytes(blob.size)}). Temporary files deleted.`
+  );
+}
+
+function trackJobProgress(jobId) {
+  return new Promise((resolve, reject) => {
+    const es = new EventSource(`/api/jobs/${jobId}/progress`);
+    activeStream = es;
+
+    es.onmessage = async (event) => {
+      try {
+        const snap = JSON.parse(event.data);
+        setProgress(snap.percent || 10, snap.message || 'Processing...');
+
+        if (snap.status === 'completed') {
+          es.close();
+          activeStream = null;
+          await downloadCompletedJob(jobId, snap);
+          resolve();
+        } else if (snap.status === 'failed') {
+          es.close();
+          activeStream = null;
+          if (snap.errorCode === 422) {
+            passwordSection.open = true;
+            pdfPassword.focus();
+          }
+          reject(new Error(snap.error || 'Conversion failed.'));
+        }
+      } catch (err) {
+        es.close();
+        activeStream = null;
+        reject(err);
+      }
+    };
+
+    es.onerror = () => {
+      es.close();
+      activeStream = null;
+      reject(new Error('Lost progress stream connection to local server.'));
+    };
+  });
+}
+
+function uploadPdfForJob(formData) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/convert', true);
+
+    xhr.upload.onprogress = (ev) => {
+      if (!ev.lengthComputable) return;
+      const pct = Math.min(10, Math.max(1, Math.round((ev.loaded / ev.total) * 10)));
+      setProgress(pct, 'Uploading PDF to local engine...');
+    };
+
+    xhr.onload = () => {
+      try {
+        const parsed = JSON.parse(xhr.responseText || '{}');
+        if (xhr.status >= 200 && xhr.status < 300 && parsed.jobId) {
+          resolve(parsed.jobId);
+          return;
+        }
+        reject(new Error(parsed.detail || `Upload failed (HTTP ${xhr.status}).`));
+      } catch (_) {
+        reject(new Error(`Upload failed (HTTP ${xhr.status}).`));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Network error communicating with local Python server.'));
+    xhr.send(formData);
+  });
 }
 
 dropZone.addEventListener('click', () => fileInput.click());
@@ -102,94 +216,33 @@ fileInput.addEventListener('change', () => {
 
 resetBtn.addEventListener('click', resetUI);
 
-convertForm.addEventListener('submit', (e) => {
+convertForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!selectedFile) return;
 
   hideAlert();
   convertBtn.disabled = true;
   resetBtn.disabled = true;
-  progressWrap.hidden = false;
-  progressBar.classList.remove('indeterminate');
-  progressBar.style.width = '0%';
-  progressLabel.textContent = 'Uploading PDF...';
-  progressPct.textContent = '0%';
+  setProgress(2, 'Uploading PDF...');
 
   const formData = new FormData();
   formData.append('file', selectedFile);
+  formData.append('mode', ocrMode.value || 'auto');
   if (pdfPassword.value) {
     formData.append('password', pdfPassword.value);
   }
 
-  const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/convert', true);
-  xhr.responseType = 'blob';
-
-  xhr.upload.onprogress = (ev) => {
-    if (!ev.lengthComputable) return;
-    const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
-    progressBar.style.width = `${pct}%`;
-    progressPct.textContent = `${pct}%`;
-    if (pct === 100) {
-      progressLabel.textContent = 'Analyzing layout & generating DOCX...';
-      progressBar.classList.add('indeterminate');
-    }
-  };
-
-  xhr.onload = async () => {
-    progressBar.classList.remove('indeterminate');
+  try {
+    const jobId = await uploadPdfForJob(formData);
+    setProgress(10, 'Initializing local OCR pipeline...');
+    await trackJobProgress(jobId);
+  } catch (err) {
+    progressWrap.hidden = true;
+    showAlert('error', err.message || 'Conversion failed.');
+  } finally {
     convertBtn.disabled = false;
     resetBtn.disabled = false;
-
-    if (xhr.status >= 200 && xhr.status < 300) {
-      const blob = xhr.response;
-      const outName = extractFilename(
-        xhr.getResponseHeader('Content-Disposition'),
-        selectedFile.name
-      );
-      const pages = xhr.getResponseHeader('X-Page-Count') || '?';
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = outName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-
-      progressLabel.textContent = 'Completed';
-      progressPct.textContent = '100%';
-      progressBar.style.width = '100%';
-      showAlert(
-        'success',
-        `Downloaded ${outName} (${pages} page(s), ${formatBytes(blob.size)}). Temporary server files were automatically deleted.`
-      );
-      return;
-    }
-
-    progressWrap.hidden = true;
-    let detail = `Conversion failed (HTTP ${xhr.status}).`;
-    try {
-      const text = await xhr.response.text();
-      const parsed = JSON.parse(text);
-      if (parsed && parsed.detail) detail = parsed.detail;
-    } catch (_) {
-      // keep fallback detail
-    }
-    if (xhr.status === 422) {
-      passwordSection.open = true;
-      pdfPassword.focus();
-    }
-    showAlert('error', detail);
-  };
-
-  xhr.onerror = () => {
-    progressBar.classList.remove('indeterminate');
-    progressWrap.hidden = true;
-    convertBtn.disabled = false;
-    resetBtn.disabled = false;
-    showAlert('error', 'Network error communicating with local Python server.');
-  };
-
-  xhr.send(formData);
+  }
 });
+
+loadHardwareBadge();

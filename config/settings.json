@@ -4,5 +4,6 @@
   "host": "127.0.0.1",
   "port": 8000,
   "maxUploadMb": 50,
-  "tempTtlSeconds": 900
+  "tempTtlSeconds": 900,
+  "ocrDpi": 300
 }
